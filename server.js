@@ -2,7 +2,7 @@ const express = require('express');
 const http = require('http');
 const path = require('path');
 const { Server } = require('socket.io');
-const WORD_PAIRS = require('./words');
+const WORDS = require('./words');
 
 const app = express();
 const server = http.createServer(app);
@@ -11,6 +11,13 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 /** code -> room */
 const rooms = new Map();
+
+const LANGS = Object.keys(WORDS); // id, en, es
+const AVATARS = ['🦊', '🐼', '🐸', '🐙', '🦉', '🐯', '🐨', '🦄', '🐵', '🐧', '🦁', '🐰', '🐻', '🐲', '🦈', '🐝', '🦀', '🐢', '🦜', '🐺'];
+const CLUE_TIMES = [0, 30, 45, 60, 90];
+const VOTE_TIMES = [0, 30, 60, 90];
+// Points at the end of a game
+const POINTS = { civilian: 2, undercover: 10, mrwhite: 6, mrwhiteGuess: 12, catch: 1 };
 
 const shuffle = (a) => {
   for (let i = a.length - 1; i > 0; i--) {
@@ -21,49 +28,69 @@ const shuffle = (a) => {
 };
 const makeCode = () => {
   let c;
-  do c = Math.random().toString(36).slice(2, 6).toUpperCase(); while (rooms.has(c));
+  do c = Math.random().toString(36).slice(2, 6).toUpperCase().replace(/[01OI]/g, 'X'); while (rooms.has(c));
   return c;
 };
 const alive = (room) => room.players.filter((p) => p.alive);
-const clean = (s, n) => String(s || '').trim().slice(0, n);
+const clean = (s, n) => String(s || '').trim().replace(/\s+/g, ' ').slice(0, n);
+// lowercase, no accents, no spaces/dashes: "Lumba-lumba" == "lumba lumba"
+const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+const findP = (room, id) => room.players.find((p) => p.id === id);
 
-function newRoom(hostId) {
+function newRoom(hostId, lang) {
   const room = {
-    code: makeCode(), hostId, players: [], phase: 'lobby', round: 0,
-    settings: { undercovers: 1, mrWhite: false },
-    order: [], turnIdx: 0, clues: [], votes: {}, log: [],
-    words: null, winner: null, guesserId: null,
+    code: makeCode(), hostId, players: [], phase: 'lobby', round: 0, game: 0,
+    settings: { undercovers: 1, mrWhite: false, lang: LANGS.includes(lang) ? lang : 'id', clueTime: 45, voteTime: 60 },
+    order: [], turnIdx: 0, clues: [], votes: {}, log: [], lastVote: null,
+    words: null, winner: null, guesserId: null, deadline: null, timer: null, used: new Set(),
   };
   rooms.set(room.code, room);
   return room;
 }
 
+// ---------- timers ----------
+function setTimer(room, seconds, fn) {
+  clearTimeout(room.timer);
+  room.timer = null;
+  room.deadline = null;
+  if (!seconds) return;
+  room.deadline = Date.now() + seconds * 1000;
+  room.timer = setTimeout(() => { room.timer = null; fn(); broadcast(room); }, seconds * 1000);
+}
+
 // ---------- game flow ----------
 function startGame(room) {
   const n = room.players.length;
-  const { undercovers, mrWhite } = room.settings;
+  const { undercovers, mrWhite, lang } = room.settings;
   const bad = undercovers + (mrWhite ? 1 : 0);
-  if (n < 3) return 'Need at least 3 players.';
-  if (bad >= n - bad) return 'Too many undercovers for this many players.';
+  if (n < 3) return 'needPlayers';
+  if (bad >= n - bad) return 'tooManyBad';
 
-  let [civ, und] = WORD_PAIRS[Math.floor(Math.random() * WORD_PAIRS.length)];
+  const pairs = WORDS[lang];
+  if (room.used.size >= pairs.length) room.used.clear();
+  let idx;
+  do idx = Math.floor(Math.random() * pairs.length); while (room.used.has(lang + idx));
+  room.used.add(lang + idx);
+  let [civ, und] = pairs[idx];
   if (Math.random() < 0.5) [civ, und] = [und, civ];
   room.words = { civilian: civ, undercover: und };
 
-  const roles = [
+  const roles = shuffle([
     ...Array(undercovers).fill('undercover'),
     ...(mrWhite ? ['mrwhite'] : []),
     ...Array(n - bad).fill('civilian'),
-  ];
-  shuffle(roles);
+  ]);
   room.players.forEach((p, i) => {
     p.alive = true;
     p.role = roles[i];
     p.word = p.role === 'civilian' ? civ : p.role === 'undercover' ? und : null;
+    p.gained = 0;
   });
+  room.game++;
   room.round = 0;
   room.clues = [];
-  room.log = ['Game started! Give a one-word clue about your word — without saying it.'];
+  room.log = [{ k: 'started' }];
+  room.lastVote = null;
   room.winner = null;
   room.guesserId = null;
   nextRound(room);
@@ -76,133 +103,205 @@ function nextRound(room) {
   room.votes = {};
   room.order = shuffle(alive(room).map((p) => p.id));
   // Mr. White never speaks first
-  const first = room.players.find((p) => p.id === room.order[0]);
-  if (first.role === 'mrwhite' && room.order.length > 1) room.order.push(room.order.shift());
+  if (findP(room, room.order[0]).role === 'mrwhite' && room.order.length > 1) room.order.push(room.order.shift());
   room.turnIdx = 0;
-  skipDisconnected(room);
+  advanceTurn(room);
 }
 
-function currentSpeaker(room) {
-  return room.phase === 'clues' ? room.order[room.turnIdx] : null;
-}
+const currentSpeaker = (room) => (room.phase === 'clues' ? room.order[room.turnIdx] : null);
 
-function skipDisconnected(room) {
+// Moves to the next connected speaker, or to voting when everyone has spoken.
+function advanceTurn(room) {
   while (room.phase === 'clues') {
     const id = room.order[room.turnIdx];
-    if (id === undefined) { room.phase = 'vote'; room.votes = {}; return; }
-    const p = room.players.find((x) => x.id === id);
-    if (p && p.alive && p.connected) return;
+    if (id === undefined) return startVote(room);
+    const p = findP(room, id);
+    if (p && p.alive && p.connected) {
+      return setTimer(room, room.settings.clueTime, () => {
+        room.clues.push({ round: room.round, id: p.id, text: null }); // skipped: ran out of time
+        room.turnIdx++;
+        advanceTurn(room);
+      });
+    }
     room.turnIdx++;
   }
 }
 
-function voters(room) {
-  return alive(room).filter((p) => p.connected);
+function startVote(room) {
+  room.phase = 'vote';
+  room.votes = {};
+  setTimer(room, room.settings.voteTime, () => tally(room, true));
 }
 
-function tallyIfReady(room) {
+const voters = (room) => alive(room).filter((p) => p.connected);
+
+function tally(room, force) {
   if (room.phase !== 'vote') return;
   const vs = voters(room);
-  if (!vs.length || !Object.keys(room.votes).length) return;
-  if (!vs.every((p) => room.votes[p.id])) return;
+  if (!force && (!vs.length || !vs.every((p) => room.votes[p.id]))) return;
+  setTimer(room, 0);
 
   const count = {};
   Object.values(room.votes).forEach((t) => (count[t] = (count[t] || 0) + 1));
-  const max = Math.max(...Object.values(count));
+  const max = Math.max(0, ...Object.values(count));
   const top = Object.keys(count).filter((id) => count[id] === max);
-  if (top.length > 1) {
-    room.log.push(`Round ${room.round}: tie vote — nobody is eliminated.`);
+  room.lastVote = { round: room.round, votes: { ...room.votes }, out: null };
+
+  if (top.length !== 1) {
+    room.log.push({ k: 'tie', round: room.round });
     return nextRound(room);
   }
-  const out = room.players.find((p) => p.id === top[0]);
+  const out = findP(room, top[0]);
   out.alive = false;
-  room.log.push(`Round ${room.round}: ${out.name} was eliminated — they were ${roleName(out.role)}.`);
+  room.lastVote.out = out.id;
+  room.log.push({ k: 'out', round: room.round, id: out.id, role: out.role });
+  // Detective points: everyone who voted for an impostor that got caught
+  if (out.role !== 'civilian') {
+    for (const [voter, target] of Object.entries(room.votes)) {
+      if (target === out.id) { const v = findP(room, voter); if (v) { v.gained += POINTS.catch; v.catches = (v.catches || 0) + 1; } }
+    }
+  }
   if (out.role === 'mrwhite') {
     room.phase = 'guess';
     room.guesserId = out.id;
+    setTimer(room, 45, () => resolveGuess(room, ''));
     return;
   }
+  afterElimination(room);
+}
+
+function resolveGuess(room, text) {
+  setTimer(room, 0);
+  const g = clean(text, 40);
+  if (g && norm(g) === norm(room.words.civilian)) {
+    room.log.push({ k: 'guessRight', id: room.guesserId, guess: g });
+    const mw = findP(room, room.guesserId);
+    if (mw) mw.gained += POINTS.mrwhiteGuess;
+    return endGame(room, 'mrwhite', true);
+  }
+  room.log.push({ k: 'guessWrong', id: room.guesserId, guess: g });
+  room.guesserId = null;
   afterElimination(room);
 }
 
 function afterElimination(room) {
   const a = alive(room);
   const civ = a.filter((p) => p.role === 'civilian').length;
-  const bad = a.length - civ;
-  if (bad === 0) return endGame(room, 'Civilians');
-  if (civ <= 1) return endGame(room, 'Undercover side'); // impostors survived to the end
+  if (civ === a.length) return endGame(room, 'civilians');
+  if (civ <= 1) return endGame(room, 'impostors'); // impostors survived to the end
   nextRound(room);
 }
 
-function endGame(room, winner) {
+function endGame(room, winner, guessed) {
+  setTimer(room, 0);
   room.phase = 'over';
   room.winner = winner;
-  room.log.push(`${winner} win! Civilian word: "${room.words.civilian}", undercover word: "${room.words.undercover}".`);
+  for (const p of room.players) {
+    const won = winner === 'civilians' ? p.role === 'civilian' : winner === 'mrwhite' ? p.role === 'mrwhite' : p.role !== 'civilian';
+    if (won && !guessed) p.gained += POINTS[p.role];
+    p.score = (p.score || 0) + p.gained;
+    p.games = (p.games || 0) + 1;
+    if (won) { p.wins = (p.wins || 0) + 1; p.streak = (p.streak || 0) + 1; } else p.streak = 0;
+    p.won = won;
+  }
+  room.log.push({ k: 'end', winner });
 }
-
-const roleName = (r) => ({ civilian: 'a Civilian', undercover: 'an Undercover', mrwhite: 'Mr. White' }[r]);
 
 // ---------- per-player view (hides secrets) ----------
 function view(room, pid) {
-  const me = room.players.find((p) => p.id === pid);
+  const me = findP(room, pid);
   const over = room.phase === 'over';
+  const inGame = room.phase !== 'lobby';
   return {
-    code: room.code, phase: room.phase, round: room.round, hostId: room.hostId, you: pid,
+    code: room.code, phase: room.phase, round: room.round, game: room.game, hostId: room.hostId, you: pid,
     settings: room.settings, clues: room.clues, log: room.log, winner: room.winner,
-    turn: currentSpeaker(room), guesserId: room.guesserId,
-    myWord: me && room.phase !== 'lobby' ? me.word : null,
-    amMrWhite: !!me && room.phase !== 'lobby' && me.role === 'mrwhite',
+    turn: currentSpeaker(room), order: room.phase === 'clues' ? room.order : [], guesserId: room.guesserId,
+    deadline: room.deadline, now: Date.now(),
+    myWord: me && inGame ? me.word : null,
+    amMrWhite: !!me && inGame && me.role === 'mrwhite',
     myVote: room.votes[pid] || null,
+    lastVote: room.lastVote,
+    words: over ? room.words : null,
+    counts: inGame ? {
+      alive: alive(room).length,
+      impostors: room.settings.undercovers + (room.settings.mrWhite ? 1 : 0),
+    } : null,
     players: room.players.map((p) => ({
-      id: p.id, name: p.name, alive: p.alive, connected: p.connected,
-      role: over || (!p.alive && room.phase !== 'lobby') ? p.role : null,
+      id: p.id, name: p.name, avatar: p.avatar, alive: p.alive, connected: p.connected,
+      role: over || (!p.alive && inGame) ? p.role : null,
       word: over ? p.word : null,
       voted: !!room.votes[p.id],
+      score: p.score || 0, gained: over ? p.gained : 0, wins: p.wins || 0, games: p.games || 0,
+      streak: p.streak || 0, catches: p.catches || 0, won: over ? p.won : null,
     })),
   };
 }
 
 function broadcast(room) {
-  for (const p of room.players) {
-    if (p.socketId) io.to(p.socketId).emit('state', view(room, p.id));
-  }
+  for (const p of room.players) if (p.socketId) io.to(p.socketId).emit('state', view(room, p.id));
 }
 
 // ---------- sockets ----------
 io.on('connection', (socket) => {
   let room = null;
   let pid = null;
-  const err = (m) => socket.emit('errorMsg', m);
+  let lastReact = 0;
+  const err = (code) => socket.emit('errorMsg', code);
 
-  socket.on('join', ({ name, code, playerId }) => {
+  socket.on('join', ({ name, code, playerId, avatar, lang }) => {
     name = clean(name, 16);
     pid = clean(playerId, 40);
-    if (!name || !pid) return err('Enter a name.');
+    if (!name || !pid) return err('needName');
     code = clean(code, 4).toUpperCase();
 
-    room = code ? rooms.get(code) : newRoom(pid);
-    if (!room) return err('Room not found.');
-
-    let p = room.players.find((x) => x.id === pid);
+    const r = code ? rooms.get(code) : newRoom(pid, lang);
+    if (!r) return err('noRoom');
+    let p = findP(r, pid);
     if (!p) {
-      if (room.phase !== 'lobby') return err('Game already in progress.');
-      if (room.players.length >= 20) return err('Room is full.');
-      p = { id: pid, name, alive: true, role: null, word: null };
-      room.players.push(p);
+      if (r.phase !== 'lobby') return err('inProgress');
+      if (r.players.length >= 20) return err('full');
+      const taken = new Set(r.players.map((x) => x.avatar));
+      const free = AVATARS.filter((a) => !taken.has(a));
+      p = { id: pid, name, alive: true, role: null, word: null, gained: 0,
+        avatar: AVATARS.includes(avatar) && !taken.has(avatar) ? avatar : free[Math.floor(Math.random() * free.length)] || '🙂' };
+      r.players.push(p);
     }
+    if (room && room !== r) socket.leave(room.code);
+    room = r;
     p.connected = true;
     p.socketId = socket.id;
+    clearTimeout(p.leaveTimer);
     clearTimeout(room.cleanup);
     socket.join(room.code);
+    // a returning speaker gets their turn back
+    if (room.phase === 'clues' && !room.timer) advanceTurn(room);
     broadcast(room);
   });
 
-  const guard = (fn) => (...args) => { if (room && pid) { fn(...args); broadcast(room); } };
+  const guard = (fn) => (...args) => { if (room && pid && findP(room, pid)) { fn(...args); broadcast(room); } };
 
-  socket.on('settings', guard(({ undercovers, mrWhite }) => {
+  socket.on('settings', guard((s = {}) => {
     if (room.hostId !== pid || room.phase !== 'lobby') return;
-    room.settings.undercovers = Math.max(1, Math.min(5, parseInt(undercovers) || 1));
-    room.settings.mrWhite = !!mrWhite;
+    const st = room.settings;
+    if (s.undercovers !== undefined) st.undercovers = Math.max(1, Math.min(5, parseInt(s.undercovers) || 1));
+    if (s.mrWhite !== undefined) st.mrWhite = !!s.mrWhite;
+    if (LANGS.includes(s.lang)) st.lang = s.lang;
+    if (CLUE_TIMES.includes(+s.clueTime)) st.clueTime = +s.clueTime;
+    if (VOTE_TIMES.includes(+s.voteTime)) st.voteTime = +s.voteTime;
+  }));
+
+  socket.on('avatar', guard((a) => {
+    const me = findP(room, pid);
+    if (room.phase !== 'lobby' || !AVATARS.includes(a) || room.players.some((x) => x !== me && x.avatar === a)) return;
+    me.avatar = a;
+  }));
+
+  socket.on('kick', guard((id) => {
+    if (room.hostId !== pid || room.phase !== 'lobby' || id === pid) return;
+    const k = findP(room, id);
+    if (!k) return;
+    if (k.socketId) io.to(k.socketId).emit('kicked');
+    room.players = room.players.filter((x) => x !== k);
   }));
 
   socket.on('start', guard(() => {
@@ -222,51 +321,58 @@ io.on('connection', (socket) => {
     if (room.phase !== 'clues' || currentSpeaker(room) !== pid) return;
     text = clean(text, 40);
     if (!text) return;
-    const me = room.players.find((p) => p.id === pid);
-    if (me.word && text.toLowerCase().includes(me.word.toLowerCase())) return err("You can't say your own word!");
-    room.clues.push({ round: room.round, name: me.name, text });
+    const me = findP(room, pid);
+    if (me.word && norm(text).includes(norm(me.word))) return err('ownWord');
+    room.clues.push({ round: room.round, id: pid, text });
     room.turnIdx++;
-    skipDisconnected(room);
+    advanceTurn(room);
   }));
 
   socket.on('vote', guard((targetId) => {
     if (room.phase !== 'vote' || targetId === pid) return;
-    const me = room.players.find((p) => p.id === pid);
-    const t = room.players.find((p) => p.id === targetId);
+    const me = findP(room, pid);
+    const t = findP(room, targetId);
     if (!me?.alive || !t?.alive) return;
-    room.votes[pid] = targetId;
-    tallyIfReady(room);
+    room.votes[pid] = targetId; // can change your vote until everyone has voted
+    tally(room);
   }));
 
   socket.on('guess', guard((text) => {
-    if (room.phase !== 'guess' || room.guesserId !== pid) return;
-    const g = clean(text, 40).toLowerCase();
-    if (g && g === room.words.civilian.toLowerCase()) {
-      room.log.push(`Mr. White guessed "${room.words.civilian}" correctly!`);
-      endGame(room, 'Mr. White');
-    } else {
-      room.log.push(`Mr. White guessed "${clean(text, 40)}" — wrong!`);
-      room.guesserId = null;
-      afterElimination(room);
-    }
+    if (room.phase !== 'guess' || room.guesserId !== pid || !clean(text, 40)) return;
+    resolveGuess(room, text);
   }));
+
+  // quick emoji reactions, not stored
+  socket.on('react', (emoji) => {
+    if (!room || !pid || !['👍', '😂', '🤔', '😱', '🕵️', '🔥'].includes(emoji)) return;
+    if (Date.now() - lastReact < 800) return;
+    lastReact = Date.now();
+    io.to(room.code).emit('reaction', { id: pid, emoji });
+  });
 
   socket.on('disconnect', () => {
     if (!room) return;
-    const p = room.players.find((x) => x.id === pid);
+    const p = findP(room, pid);
     if (!p || p.socketId !== socket.id) return;
     p.connected = false;
     p.socketId = null;
-    if (room.phase === 'lobby') room.players = room.players.filter((x) => x !== p);
-    if (room.hostId === pid) {
-      const next = room.players.find((x) => x.connected);
-      if (next) room.hostId = next.id;
-    }
-    skipDisconnected(room);
-    tallyIfReady(room);
+    // a refresh or a short network drop keeps your seat and the host role
+    const r = room;
+    clearTimeout(p.leaveTimer);
+    p.leaveTimer = setTimeout(() => {
+      if (p.connected) return;
+      if (r.phase === 'lobby') r.players = r.players.filter((x) => x !== p);
+      if (r.hostId === p.id) {
+        const next = r.players.find((x) => x.connected);
+        if (next) r.hostId = next.id;
+      }
+      broadcast(r);
+    }, 20000);
+    if (currentSpeaker(room) === pid) { room.turnIdx++; advanceTurn(room); }
+    tally(room);
     broadcast(room);
     if (!room.players.some((x) => x.connected)) {
-      const r = room;
+      setTimer(r, 0);
       r.cleanup = setTimeout(() => rooms.delete(r.code), 10 * 60 * 1000);
     }
   });

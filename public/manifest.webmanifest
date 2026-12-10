@@ -1,0 +1,12 @@
+{
+  "name": "Undercover",
+  "short_name": "Undercover",
+  "description": "Game pesta tebak kata online",
+  "lang": "id",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f1217",
+  "theme_color": "#0f1217",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
+}

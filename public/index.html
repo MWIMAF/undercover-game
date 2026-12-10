@@ -1,183 +1,34 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="id">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Undercover</title>
-<style>
-  :root { --bg:#14161c; --card:#1e2129; --line:#2c303b; --text:#eceef3; --dim:#9298a8; --accent:#f2b544; --bad:#e8615a; --good:#55c08a; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:16px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width:560px; margin:0 auto; padding:24px 16px 60px; }
-  h1 { margin:0 0 4px; font-size:28px; letter-spacing:.5px; }
-  h2 { font-size:15px; text-transform:uppercase; letter-spacing:1px; color:var(--dim); margin:22px 0 8px; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; margin-top:12px; }
-  input, select, button { font:inherit; border-radius:8px; border:1px solid var(--line); padding:10px 12px; background:#0f1116; color:var(--text); }
-  input { width:100%; }
-  button { background:var(--accent); color:#1a1300; border:none; font-weight:600; cursor:pointer; }
-  button.ghost { background:transparent; color:var(--text); border:1px solid var(--line); }
-  button:disabled { opacity:.4; cursor:default; }
-  .row { display:flex; gap:8px; margin-top:10px; }
-  .row > * { flex:1; }
-  .dim { color:var(--dim); font-size:14px; }
-  .word { font-size:32px; font-weight:700; color:var(--accent); text-align:center; margin:6px 0; }
-  ul { list-style:none; padding:0; margin:0; }
-  li.player { display:flex; align-items:center; justify-content:space-between; padding:8px 0; border-bottom:1px solid var(--line); }
-  li.player:last-child { border-bottom:none; }
-  .dead { text-decoration:line-through; color:var(--dim); }
-  .tag { font-size:12px; padding:2px 8px; border-radius:99px; border:1px solid var(--line); color:var(--dim); margin-left:6px; }
-  .tag.turn { border-color:var(--accent); color:var(--accent); }
-  .tag.undercover, .tag.mrwhite { border-color:var(--bad); color:var(--bad); }
-  .tag.civilian { border-color:var(--good); color:var(--good); }
-  .clue { padding:4px 0; } .clue b { color:var(--accent); }
-  #error { color:var(--bad); min-height:1.4em; margin-top:8px; }
-  .hidden { display:none; }
-</style>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>Undercover — game tebak kata online</title>
+<meta name="description" content="Game pesta tebak kata online. Temukan Undercover di antara teman-temanmu. Main di HP atau laptop." />
+<meta name="theme-color" content="#0f1217" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta property="og:title" content="Undercover — game tebak kata online" />
+<meta property="og:description" content="Semua dapat kata rahasia. Tapi ada yang katanya sedikit beda. Temukan dia." />
+<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="icon" href="/icon.svg" type="image/svg+xml" />
+<link rel="apple-touch-icon" href="/icon.svg" />
+<link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-<main>
-  <h1>🕵️ Undercover</h1>
-  <div class="dim">Everyone gets a secret word — but someone's word is slightly different. Find them.</div>
-
-  <!-- JOIN -->
-  <section id="join" class="card">
-    <input id="name" placeholder="Your name" maxlength="16" />
-    <div class="row"><button id="create">Create room</button></div>
-    <div class="row">
-      <input id="code" placeholder="Room code" maxlength="4" style="text-transform:uppercase" />
-      <button id="joinBtn" class="ghost">Join</button>
-    </div>
-  </section>
-
-  <section id="game" class="hidden"></section>
-  <div id="error"></div>
-</main>
+<a class="skip" href="#main" id="skipLink">Skip</a>
+<header class="top">
+  <div class="brand"><span class="mark" aria-hidden="true">🕵️</span><span class="name">Undercover</span></div>
+  <button class="chip-btn hidden" id="codeChip" type="button"></button>
+  <button class="chip-btn" id="soundBtn" type="button" aria-pressed="true"></button>
+  <select class="lang-select" id="langSel"></select>
+</header>
+<main class="app" id="main"></main>
+<div id="layer"></div>
 
 <script src="/socket.io/socket.io.js"></script>
-<script>
-const $ = (s) => document.querySelector(s);
-const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const socket = io();
-
-// one id per browser tab, kept across refreshes so you can reconnect
-let playerId = sessionStorage.getItem('pid');
-if (!playerId) { playerId = crypto.randomUUID(); sessionStorage.setItem('pid', playerId); }
-$('#name').value = localStorage.getItem('name') || '';
-$('#code').value = location.hash.slice(1);
-
-let S = null;
-
-function join(code) {
-  const name = $('#name').value.trim();
-  if (!name) return showError('Enter your name first.');
-  localStorage.setItem('name', name);
-  sessionStorage.setItem('room', code || '');
-  socket.emit('join', { name, code, playerId });
-}
-$('#create').onclick = () => join('');
-$('#joinBtn').onclick = () => join($('#code').value);
-
-// auto-rejoin after a refresh / dropped connection
-socket.on('connect', () => {
-  const code = S?.code || sessionStorage.getItem('room');
-  if (code && $('#name').value) socket.emit('join', { name: $('#name').value, code, playerId });
-});
-
-function showError(m) { $('#error').textContent = m; setTimeout(() => ($('#error').textContent = ''), 3500); }
-socket.on('errorMsg', showError);
-
-socket.on('state', (s) => {
-  S = s;
-  sessionStorage.setItem('room', s.code);
-  location.hash = s.code;
-  $('#join').classList.add('hidden');
-  $('#game').classList.remove('hidden');
-  render();
-});
-
-const roleLabel = { civilian: 'Civilian', undercover: 'Undercover', mrwhite: 'Mr. White' };
-const nameOf = (id) => S.players.find((p) => p.id === id)?.name || '?';
-
-function render() {
-  const s = S, isHost = s.hostId === s.you;
-  const me = s.players.find((p) => p.id === s.you);
-  let h = `<div class="card"><div class="dim">Room code — share it with friends</div>
-    <div class="word" style="letter-spacing:6px">${s.code}</div>
-    <div class="dim" style="text-align:center">${esc(location.href)}</div></div>`;
-
-  // secret word
-  if (s.phase !== 'lobby') {
-    h += `<div class="card" style="text-align:center"><div class="dim">${s.amMrWhite ? 'You are' : 'Your secret word'}</div>
-      <div class="word">${s.amMrWhite ? 'Mr. White' : esc(s.myWord)}</div>
-      <div class="dim">${s.amMrWhite ? "You have no word. Blend in from the others' clues!" : 'You might be a Civilian… or the Undercover.'}</div></div>`;
-  }
-
-  // phase panel
-  if (s.phase === 'lobby') {
-    h += `<div class="card"><b>Waiting for players</b> <span class="dim">(3+ needed)</span>`;
-    if (isHost) {
-      h += `<div class="row"><label class="dim" style="align-self:center">Undercovers</label>
-        <select id="uc">${[1,2,3,4,5].map((n) => `<option ${n===s.settings.undercovers?'selected':''}>${n}</option>`).join('')}</select></div>
-        <div class="row"><label class="dim"><input type="checkbox" id="mw" style="width:auto" ${s.settings.mrWhite?'checked':''}/> Include Mr. White (gets no word)</label></div>
-        <div class="row"><button id="start">Start game</button></div>`;
-    } else {
-      h += `<div class="dim" style="margin-top:8px">Host will start. Undercovers: ${s.settings.undercovers}${s.settings.mrWhite ? ', with Mr. White' : ''}</div>`;
-    }
-    h += `</div>`;
-  } else if (s.phase === 'clues') {
-    const mine = s.turn === s.you;
-    h += `<div class="card"><b>Round ${s.round} — clues</b><div class="dim">${mine ? 'Your turn! Describe your word in one word or a short phrase.' : `Waiting for <b>${esc(nameOf(s.turn))}</b>…`}</div>
-      ${mine ? `<div class="row"><input id="clue" maxlength="40" placeholder="Your clue" autofocus/><button id="sendClue" style="flex:0 0 auto">Send</button></div>` : ''}</div>`;
-  } else if (s.phase === 'vote') {
-    h += `<div class="card"><b>Round ${s.round} — vote someone out</b><div class="dim">${
-      !me.alive ? 'You are out — watch the others vote.' : s.myVote ? `You voted for ${esc(nameOf(s.myVote))}. Waiting for others…` : 'Who do you think is the Undercover?'}</div></div>`;
-  } else if (s.phase === 'guess') {
-    const mine = s.guesserId === s.you;
-    h += `<div class="card"><b>Mr. White was caught!</b><div class="dim">${mine ? 'Last chance: guess the Civilians\' word to win.' : `${esc(nameOf(s.guesserId))} is guessing the Civilians' word…`}</div>
-      ${mine ? `<div class="row"><input id="guess" maxlength="40" placeholder="Your guess"/><button id="sendGuess" style="flex:0 0 auto">Guess</button></div>` : ''}</div>`;
-  } else if (s.phase === 'over') {
-    h += `<div class="card" style="text-align:center"><div class="word">${esc(s.winner)} win!</div>
-      ${isHost ? `<div class="row"><button id="again">Play again</button><button id="lobby" class="ghost">Back to lobby</button></div>` : '<div class="dim">Waiting for host…</div>'}</div>`;
-  }
-
-  // players
-  const canVote = s.phase === 'vote' && me.alive && !s.myVote;
-  h += `<h2>Players</h2><div class="card"><ul>${s.players.map((p) => `
-    <li class="player"><span class="${p.alive ? '' : 'dead'}">${esc(p.name)}${p.id === s.you ? ' (you)' : ''}
-      ${p.id === s.hostId ? '<span class="tag">host</span>' : ''}
-      ${!p.connected ? '<span class="tag">offline</span>' : ''}
-      ${p.id === s.turn ? '<span class="tag turn">speaking</span>' : ''}
-      ${s.phase === 'vote' && p.voted ? '<span class="tag">voted</span>' : ''}
-      ${p.role ? `<span class="tag ${p.role}">${roleLabel[p.role]}${p.word ? ': ' + esc(p.word) : ''}</span>` : ''}</span>
-      ${canVote && p.alive && p.id !== s.you ? `<button class="ghost" data-vote="${p.id}" style="padding:6px 12px">Vote</button>` : ''}
-    </li>`).join('')}</ul></div>`;
-
-  // clues
-  if (s.clues.length) {
-    const byRound = {};
-    s.clues.forEach((c) => (byRound[c.round] ||= []).push(c));
-    h += `<h2>Clues</h2><div class="card">${Object.entries(byRound).reverse().map(([r, cs]) =>
-      `<div class="dim">Round ${r}</div>${cs.map((c) => `<div class="clue"><b>${esc(c.name)}:</b> ${esc(c.text)}</div>`).join('')}`).join('<hr style="border-color:var(--line)">')}</div>`;
-  }
-  if (s.log.length) h += `<h2>Log</h2><div class="card dim">${s.log.slice().reverse().map((l) => `<div>${esc(l)}</div>`).join('')}</div>`;
-
-  $('#game').innerHTML = h;
-
-  // wire up controls
-  const on = (sel, ev, fn) => { const el = $(sel); if (el) el[ev] = fn; };
-  on('#uc', 'onchange', () => socket.emit('settings', { undercovers: +$('#uc').value, mrWhite: $('#mw').checked }));
-  on('#mw', 'onchange', () => socket.emit('settings', { undercovers: +$('#uc').value, mrWhite: $('#mw').checked }));
-  on('#start', 'onclick', () => socket.emit('start'));
-  on('#again', 'onclick', () => socket.emit('start'));
-  on('#lobby', 'onclick', () => socket.emit('backToLobby'));
-  const send = (id, ev) => { const v = $(id).value.trim(); if (v) socket.emit(ev, v); };
-  on('#sendClue', 'onclick', () => send('#clue', 'clue'));
-  on('#clue', 'onkeydown', (e) => e.key === 'Enter' && send('#clue', 'clue'));
-  on('#sendGuess', 'onclick', () => send('#guess', 'guess'));
-  on('#guess', 'onkeydown', (e) => e.key === 'Enter' && send('#guess', 'guess'));
-  document.querySelectorAll('[data-vote]').forEach((b) => (b.onclick = () => socket.emit('vote', b.dataset.vote)));
-  $('#clue')?.focus(); $('#guess')?.focus();
-}
-</script>
+<script src="/i18n.js"></script>
+<script src="/app.js"></script>
 </body>
 </html>

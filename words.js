@@ -1,13 +1,44 @@
-// Pairs of similar words: [civilian word, undercover word]. Add your own!
-module.exports = [
-  ['Coffee', 'Tea'], ['Cat', 'Dog'], ['Beach', 'Pool'], ['Guitar', 'Violin'],
-  ['Pizza', 'Burger'], ['Train', 'Bus'], ['Moon', 'Sun'], ['Pen', 'Pencil'],
-  ['Apple', 'Pear'], ['Doctor', 'Nurse'], ['Football', 'Rugby'], ['Lion', 'Tiger'],
-  ['Shower', 'Bath'], ['Winter', 'Autumn'], ['Wine', 'Beer'], ['Mountain', 'Hill'],
-  ['Rain', 'Snow'], ['Piano', 'Keyboard'], ['Cinema', 'Theatre'], ['Book', 'Magazine'],
-  ['Bicycle', 'Motorbike'], ['Butter', 'Cheese'], ['Spoon', 'Fork'], ['Castle', 'Palace'],
-  ['Ghost', 'Zombie'], ['Shark', 'Dolphin'], ['Pillow', 'Blanket'], ['Honey', 'Jam'],
-  ['Wedding', 'Birthday'], ['Airport', 'Train station'], ['Lemon', 'Lime'], ['Chess', 'Checkers'],
-  ['Teacher', 'Professor'], ['Rose', 'Tulip'], ['Laptop', 'Tablet'], ['Socks', 'Gloves'],
-  ['Volcano', 'Earthquake'], ['Pirate', 'Viking'], ['Candle', 'Lamp'], ['Ice cream', 'Yogurt'],
-];
+// Pairs of similar words per language: [word A, word B].
+// Each game picks a random pair and randomly decides which side the civilians get.
+module.exports = {
+  id: [
+    ['Kopi', 'Teh'], ['Kucing', 'Anjing'], ['Pantai', 'Kolam renang'], ['Gitar', 'Biola'],
+    ['Nasi goreng', 'Mie goreng'], ['Kereta', 'Bus'], ['Bulan', 'Matahari'], ['Pulpen', 'Pensil'],
+    ['Apel', 'Pir'], ['Dokter', 'Perawat'], ['Sepak bola', 'Futsal'], ['Singa', 'Harimau'],
+    ['Bakso', 'Soto'], ['Sate', 'Kebab'], ['Martabak', 'Roti bakar'], ['Gunung', 'Bukit'],
+    ['Hujan', 'Gerimis'], ['Ojek', 'Taksi'], ['Bioskop', 'Teater'], ['Buku', 'Majalah'],
+    ['Sepeda', 'Motor'], ['Mentega', 'Keju'], ['Sendok', 'Garpu'], ['Candi', 'Keraton'],
+    ['Pocong', 'Kuntilanak'], ['Hiu', 'Lumba-lumba'], ['Bantal', 'Guling'], ['Madu', 'Selai'],
+    ['Pernikahan', 'Ulang tahun'], ['Bandara', 'Stasiun'], ['Jeruk', 'Lemon'], ['Catur', 'Dam'],
+    ['Guru', 'Dosen'], ['Mawar', 'Melati'], ['Laptop', 'Tablet'], ['Kaos kaki', 'Sarung tangan'],
+    ['Gempa', 'Tsunami'], ['Bajak laut', 'Ninja'], ['Lilin', 'Lampu'], ['Es krim', 'Es teh'],
+    ['Batik', 'Tenun'], ['Gamelan', 'Angklung'], ['Rendang', 'Gulai'], ['Tempe', 'Tahu'],
+    ['Durian', 'Nangka'], ['Mudik', 'Liburan'], ['Lebaran', 'Natal'], ['Warung', 'Restoran'],
+    ['Sambal', 'Saus tomat'], ['Kerupuk', 'Keripik'], ['Bali', 'Lombok'], ['Komodo', 'Buaya'],
+    ['Pecel', 'Gado-gado'], ['Wayang', 'Boneka'], ['Becak', 'Bajaj'], ['Kebaya', 'Gaun'],
+    ['Sinetron', 'Film'], ['Dangdut', 'Keroncong'], ['Mi ayam', 'Kwetiau'], ['Pasar', 'Mal'],
+  ],
+  en: [
+    ['Coffee', 'Tea'], ['Cat', 'Dog'], ['Beach', 'Pool'], ['Guitar', 'Violin'],
+    ['Pizza', 'Burger'], ['Train', 'Bus'], ['Moon', 'Sun'], ['Pen', 'Pencil'],
+    ['Apple', 'Pear'], ['Doctor', 'Nurse'], ['Football', 'Rugby'], ['Lion', 'Tiger'],
+    ['Shower', 'Bath'], ['Winter', 'Autumn'], ['Wine', 'Beer'], ['Mountain', 'Hill'],
+    ['Rain', 'Snow'], ['Piano', 'Keyboard'], ['Cinema', 'Theatre'], ['Book', 'Magazine'],
+    ['Bicycle', 'Motorbike'], ['Butter', 'Cheese'], ['Spoon', 'Fork'], ['Castle', 'Palace'],
+    ['Ghost', 'Zombie'], ['Shark', 'Dolphin'], ['Pillow', 'Blanket'], ['Honey', 'Jam'],
+    ['Wedding', 'Birthday'], ['Airport', 'Train station'], ['Lemon', 'Lime'], ['Chess', 'Checkers'],
+    ['Teacher', 'Professor'], ['Rose', 'Tulip'], ['Laptop', 'Tablet'], ['Socks', 'Gloves'],
+    ['Volcano', 'Earthquake'], ['Pirate', 'Viking'], ['Candle', 'Lamp'], ['Ice cream', 'Yogurt'],
+  ],
+  es: [
+    ['Café', 'Té'], ['Gato', 'Perro'], ['Playa', 'Piscina'], ['Guitarra', 'Violín'],
+    ['Pizza', 'Hamburguesa'], ['Tren', 'Autobús'], ['Luna', 'Sol'], ['Bolígrafo', 'Lápiz'],
+    ['Manzana', 'Pera'], ['Médico', 'Enfermero'], ['Fútbol', 'Rugby'], ['León', 'Tigre'],
+    ['Ducha', 'Bañera'], ['Invierno', 'Otoño'], ['Vino', 'Cerveza'], ['Montaña', 'Colina'],
+    ['Lluvia', 'Nieve'], ['Cine', 'Teatro'], ['Libro', 'Revista'], ['Bicicleta', 'Moto'],
+    ['Mantequilla', 'Queso'], ['Cuchara', 'Tenedor'], ['Castillo', 'Palacio'], ['Fantasma', 'Zombi'],
+    ['Tiburón', 'Delfín'], ['Almohada', 'Manta'], ['Miel', 'Mermelada'], ['Boda', 'Cumpleaños'],
+    ['Aeropuerto', 'Estación'], ['Limón', 'Lima'], ['Ajedrez', 'Damas'], ['Paella', 'Risotto'],
+    ['Tortilla', 'Omelette'], ['Churros', 'Buñuelos'], ['Pirata', 'Vikingo'], ['Vela', 'Lámpara'],
+  ],
+};
