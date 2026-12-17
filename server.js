@@ -14,6 +14,7 @@ const rooms = new Map();
 
 const LANGS = Object.keys(WORDS); // id, en, es
 const AVATARS = ['🦊', '🐼', '🐸', '🐙', '🦉', '🐯', '🐨', '🦄', '🐵', '🐧', '🦁', '🐰', '🐻', '🐲', '🦈', '🐝', '🦀', '🐢', '🦜', '🐺'];
+const PACKS = ['mix', 'normal', 'funny'];
 const CLUE_TIMES = [0, 30, 45, 60, 90];
 const VOTE_TIMES = [0, 30, 60, 90];
 // Points at the end of a game
@@ -40,9 +41,9 @@ const findP = (room, id) => room.players.find((p) => p.id === id);
 function newRoom(hostId, lang) {
   const room = {
     code: makeCode(), hostId, players: [], phase: 'lobby', round: 0, game: 0,
-    settings: { undercovers: 1, mrWhite: false, lang: LANGS.includes(lang) ? lang : 'id', clueTime: 45, voteTime: 60 },
+    settings: { undercovers: 1, mrWhite: false, lang: LANGS.includes(lang) ? lang : 'id', pack: 'mix', clueTime: 45, voteTime: 60 },
     order: [], turnIdx: 0, clues: [], votes: {}, log: [], lastVote: null,
-    words: null, winner: null, guesserId: null, deadline: null, timer: null, used: new Set(),
+    words: null, winner: null, guesserId: null, deadline: null, timer: null, used: new Set(), wordNo: 0,
   };
   rooms.set(room.code, room);
   return room;
@@ -59,21 +60,45 @@ function setTimer(room, seconds, fn) {
 }
 
 // ---------- game flow ----------
+// Picks a pair this room hasn't had yet and randomly decides which side gets which word.
+function pickWords(room) {
+  const { lang, pack } = room.settings;
+  const pairs = pack === 'mix' ? [...WORDS[lang].normal, ...WORDS[lang].funny] : WORDS[lang][pack];
+  const key = (p) => lang + ':' + p.join('/');
+  let free = pairs.filter((p) => !room.used.has(key(p)));
+  if (!free.length) { // all used: start over, but never repeat the pair in play
+    pairs.forEach((p) => room.used.delete(key(p)));
+    free = pairs.filter((p) => !room.words || !p.includes(room.words.civilian));
+  }
+  const pair = free[Math.floor(Math.random() * free.length)];
+  room.used.add(key(pair));
+  const [civilian, undercover] = Math.random() < 0.5 ? pair : [pair[1], pair[0]];
+  room.words = { civilian, undercover };
+  room.wordNo++;
+}
+
+const dealWords = (room) => room.players.forEach((p) => { p.word = room.words[p.role] ?? null; }); // Mr. White gets none
+
+// New words, same roles. Old clues describe the old words, so they go and the round restarts.
+function rerollWords(room) {
+  pickWords(room);
+  dealWords(room);
+  room.clues = [];
+  room.votes = {};
+  room.phase = 'clues';
+  room.turnIdx = 0;
+  room.log.push({ k: 'reroll', round: room.round });
+  advanceTurn(room);
+}
+
 function startGame(room) {
   const n = room.players.length;
-  const { undercovers, mrWhite, lang } = room.settings;
+  const { undercovers, mrWhite } = room.settings;
   const bad = undercovers + (mrWhite ? 1 : 0);
   if (n < 3) return 'needPlayers';
   if (bad >= n - bad) return 'tooManyBad';
 
-  const pairs = WORDS[lang];
-  if (room.used.size >= pairs.length) room.used.clear();
-  let idx;
-  do idx = Math.floor(Math.random() * pairs.length); while (room.used.has(lang + idx));
-  room.used.add(lang + idx);
-  let [civ, und] = pairs[idx];
-  if (Math.random() < 0.5) [civ, und] = [und, civ];
-  room.words = { civilian: civ, undercover: und };
+  pickWords(room);
 
   const roles = shuffle([
     ...Array(undercovers).fill('undercover'),
@@ -83,9 +108,9 @@ function startGame(room) {
   room.players.forEach((p, i) => {
     p.alive = true;
     p.role = roles[i];
-    p.word = p.role === 'civilian' ? civ : p.role === 'undercover' ? und : null;
     p.gained = 0;
   });
+  dealWords(room);
   room.game++;
   room.round = 0;
   room.clues = [];
@@ -216,7 +241,7 @@ function view(room, pid) {
     code: room.code, phase: room.phase, round: room.round, game: room.game, hostId: room.hostId, you: pid,
     settings: room.settings, clues: room.clues, log: room.log, winner: room.winner,
     turn: currentSpeaker(room), order: room.phase === 'clues' ? room.order : [], guesserId: room.guesserId,
-    deadline: room.deadline, now: Date.now(),
+    deadline: room.deadline, now: Date.now(), wordNo: room.wordNo,
     myWord: me && inGame ? me.word : null,
     amMrWhite: !!me && inGame && me.role === 'mrwhite',
     myVote: room.votes[pid] || null,
@@ -286,6 +311,7 @@ io.on('connection', (socket) => {
     if (s.undercovers !== undefined) st.undercovers = Math.max(1, Math.min(5, parseInt(s.undercovers) || 1));
     if (s.mrWhite !== undefined) st.mrWhite = !!s.mrWhite;
     if (LANGS.includes(s.lang)) st.lang = s.lang;
+    if (PACKS.includes(s.pack)) st.pack = s.pack;
     if (CLUE_TIMES.includes(+s.clueTime)) st.clueTime = +s.clueTime;
     if (VOTE_TIMES.includes(+s.voteTime)) st.voteTime = +s.voteTime;
   }));
@@ -308,6 +334,11 @@ io.on('connection', (socket) => {
     if (room.hostId !== pid || !['lobby', 'over'].includes(room.phase)) return;
     const e = startGame(room);
     if (e) err(e);
+  }));
+
+  socket.on('reroll', guard(() => {
+    if (room.hostId !== pid || !['clues', 'vote'].includes(room.phase)) return;
+    rerollWords(room);
   }));
 
   socket.on('backToLobby', guard(() => {

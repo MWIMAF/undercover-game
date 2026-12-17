@@ -4,7 +4,9 @@
   "description": "Online multiplayer Undercover word game",
   "main": "server.js",
   "scripts": {
-    "start": "node server.js"
+    "start": "node server.js",
+    "online": "node launcher.js",
+    "local": "node launcher.js --local"
   },
   "engines": {
     "node": ">=18"

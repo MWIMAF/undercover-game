@@ -6,6 +6,7 @@ Everyone gets a secret word, but the Undercover's word is slightly different. Ta
 
 - **Languages:** Bahasa Indonesia (default), English, Español
 - **Roles:** Civilians, Undercover (1–5), and an optional Mr. White, who gets no word at all
+- **Words:** 580+ word pairs; the host picks Normal, Funny or Mix, and can reroll the words mid-game without changing anyone's role
 - **Extras:** clue and vote timers, avatars, emoji reactions, points, win streaks and a Detective badge
 
 ## How to play
@@ -28,9 +29,44 @@ npm start
 
 Open http://localhost:3000. To test alone, open several browser tabs; each tab counts as a different player.
 
-## Play online with friends (free, no account, no card)
+## Quick start: one-click launcher
 
-A [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) gives the game on your computer a public link that anyone can open.
+**Windows:** double-click **`Start Undercover.bat`**.
+
+**Any system:** run `npm run online` in the project folder.
+
+The launcher:
+
+1. installs the game files the first time
+2. starts the game on this computer
+3. opens a free Cloudflare link for friends (it offers to install `cloudflared` with winget if it's missing)
+4. waits until that link really works, copies it to your clipboard and opens it in your browser
+
+You'll see a window like this:
+
+```
+========================================================
+  UNDERCOVER IS RUNNING
+========================================================
+  Share this link with your friends:
+    https://some-random-words.trycloudflare.com  (copied)
+
+  On this computer:  http://localhost:3000
+  Same Wi-Fi:         http://192.168.1.20:3000
+--------------------------------------------------------
+  Keep this window open while you play.
+  Close it or press Ctrl+C to stop the game.
+========================================================
+```
+
+- Keep the window open while you play; closing it stops the game.
+- If the online link drops, the launcher makes a new one and shows it.
+- If Cloudflare says it's not giving out new links right now, you've started many links in a short time. The launcher waits and tries again; the Wi-Fi link works meanwhile.
+- `npm run local` (or `Start Undercover.bat --local`) skips Cloudflare, for players on the same Wi-Fi only.
+
+## Play online with friends, step by step (free, no account, no card)
+
+If you'd rather run each part yourself, a [Cloudflare quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/) gives the game on your computer a public link that anyone can open.
 
 ### 1. Install cloudflared (once)
 
@@ -78,11 +114,16 @@ Send that link to your friends. Everyone, including you, should play through tha
 
 - The game only works while your computer is on and **both** terminals are running. Closing either one ends the game for everyone.
 - You get a **new link every time** you start the tunnel, so share the new one.
+- Wait about 10 seconds before opening a new link. Opening it too early can make your network remember it as "site not found" for a few minutes. (The launcher handles this for you.)
 - Keep your computer from going to sleep during the game.
 - If you changed the port (for example `PORT=3001 npm start`), use that port in the tunnel command too.
 - Quick tunnels are meant for testing and casual play. For a link that's always online, host the game on a server instead.
 
 ## Cara main online (Bahasa Indonesia)
+
+**Cara cepat:** install [Node.js](https://nodejs.org), lalu klik dua kali **`Start Undercover.bat`**. Link online otomatis disalin dan dibuka di browser. Bagikan link itu ke teman-temanmu.
+
+**Cara manual:**
 
 1. Install [Node.js](https://nodejs.org), lalu jalankan `npm install` dan `npm start`.
 2. Install cloudflared (Windows: `winget install Cloudflare.cloudflared`).
@@ -95,6 +136,8 @@ Game hanya bisa dimainkan selama komputermu menyala dan kedua terminal tetap ter
 
 | File | What it does |
 |---|---|
+| `Start Undercover.bat` | Double-click launcher for Windows |
+| `launcher.js` | Starts the game and the Cloudflare link together |
 | `server.js` | Game server: rooms, roles, turns, timers, votes and scores |
 | `words.js` | Word pairs for each language — add your own |
 | `public/index.html` | The page players open |

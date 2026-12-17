@@ -2,30 +2,33 @@
 <html lang="id">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>Undercover — game tebak kata online</title>
-<meta name="description" content="Game pesta tebak kata online. Temukan Undercover di antara teman-temanmu. Main di HP atau laptop." />
-<meta name="theme-color" content="#0f1217" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
+<title>Undercover: game tebak kata online</title>
+<meta name="description" content="Game tebak kata untuk 3 sampai 20 pemain. Temukan Undercover di antara teman-temanmu, dari HP atau laptop." />
+<meta name="theme-color" content="#161c1a" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-<meta property="og:title" content="Undercover — game tebak kata online" />
-<meta property="og:description" content="Semua dapat kata rahasia. Tapi ada yang katanya sedikit beda. Temukan dia." />
+<meta property="og:title" content="Undercover: game tebak kata online" />
+<meta property="og:description" content="Semua dapat kata rahasia, tapi ada yang katanya sedikit beda. Temukan dia." />
 <link rel="manifest" href="/manifest.webmanifest" />
 <link rel="icon" href="/icon.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="/icon.svg" />
+<link rel="preload" href="/fonts/epilogue.woff2" as="font" type="font/woff2" crossorigin />
 <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-<a class="skip" href="#main" id="skipLink">Skip</a>
-<header class="top">
-  <div class="brand"><span class="mark" aria-hidden="true">🕵️</span><span class="name">Undercover</span></div>
-  <button class="chip-btn hidden" id="codeChip" type="button"></button>
-  <button class="chip-btn" id="soundBtn" type="button" aria-pressed="true"></button>
-  <select class="lang-select" id="langSel"></select>
+<a class="skip" href="#main" id="skipLink">Lewati ke konten</a>
+<header class="top" id="top">
+  <div class="brand"><img src="/icon.svg" width="36" height="36" alt="" /><span class="name">Undercover</span></div>
+  <button class="tool hidden" id="codeChip" type="button"></button>
+  <button class="tool" id="soundBtn" type="button" aria-pressed="true"></button>
+  <select class="tool" id="langSel"></select>
 </header>
-<main class="app" id="main"></main>
+<div class="net hidden" id="net" role="status"></div>
+<main class="app" id="main" tabindex="-1"></main>
 <div id="layer"></div>
+<noscript>Game ini butuh JavaScript. Nyalakan JavaScript di browser, lalu muat ulang halaman.</noscript>
 
 <script src="/socket.io/socket.io.js"></script>
 <script src="/i18n.js"></script>
